@@ -1,0 +1,36 @@
+return function()
+	local KeepConnected = require(script.Parent.KeepConnected)
+
+	it("should read a bare project name", function()
+		local target = KeepConnected.parse("my-game")
+		expect(target.projectName).to.equal("my-game")
+		expect(target.host).to.equal(nil)
+		expect(target.port).to.equal(nil)
+	end)
+
+	it("should read a project name with a host and port", function()
+		local target = KeepConnected.parse("my-game@localhost:34873")
+		expect(target.projectName).to.equal("my-game")
+		expect(target.host).to.equal("localhost")
+		expect(target.port).to.equal("34873")
+	end)
+
+	it("should keep a scheme in the host", function()
+		local target = KeepConnected.parse("game@http://192.168.1.4:34872")
+		expect(target.host).to.equal("http://192.168.1.4")
+		expect(target.port).to.equal("34872")
+	end)
+
+	it("should opt out when the attribute is missing or not a string", function()
+		expect(KeepConnected.parse(nil)).to.equal(nil)
+		expect(KeepConnected.parse(true)).to.equal(nil)
+		expect(KeepConnected.parse(34872)).to.equal(nil)
+	end)
+
+	it("should opt out on a blank or malformed value", function()
+		expect(KeepConnected.parse("")).to.equal(nil)
+		expect(KeepConnected.parse("   ")).to.equal(nil)
+		expect(KeepConnected.parse("game@localhost")).to.equal(nil)
+		expect(KeepConnected.parse("@localhost:34872")).to.equal(nil)
+	end)
+end

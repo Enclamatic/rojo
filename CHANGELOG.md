@@ -31,6 +31,8 @@ Making a new release? Simply add the new header with the version and date undern
 
 ## Unreleased
 
+* The plugin keeps a place connected that sets the Workspace attribute `RojoKeepConnected` to its project's name (optionally `name@host:port`): in edit mode it looks for that project's server every 5 seconds while disconnected and connects without confirmation, so a dropped session or a restarted server comes back on its own. A disconnect the user clicks stays until they connect again.
+
 ## [7.7.1] (October 1st, 2026)
 
 * Fixed `$path` values that point outside the project folder failing to match `syncRule`s on Windows, which broke `rojo sourcemap` with a "could not be turned into a Roblox Instance" error. ([#1290])
