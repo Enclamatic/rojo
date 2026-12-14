@@ -24,6 +24,7 @@ local PatchTree = require(Plugin.PatchTree)
 local preloadAssets = require(Plugin.preloadAssets)
 local soundPlayer = require(Plugin.soundPlayer)
 local ignorePlaceIds = require(Plugin.ignorePlaceIds)
+local KeepConnected = require(Plugin.KeepConnected)
 local timeUtil = require(Plugin.timeUtil)
 local Theme = require(script.Theme)
 
@@ -154,6 +155,8 @@ function App:init()
 				self:checkSyncReminder()
 			end
 		end)
+
+		self:startKeepConnected()
 	end
 
 	if self:isAutoConnectPlaytestServerAvailable() then
@@ -174,6 +177,7 @@ function App:init()
 end
 
 function App:willUnmount()
+	self:stopKeepConnected()
 	self:endSession()
 
 	self.waypointConnection:Disconnect()
@@ -432,6 +436,82 @@ function App:tryAutoReconnect()
 		end)
 end
 
+function App:startKeepConnected()
+	if self.keepConnectedThread ~= nil then
+		return
+	end
+
+	self.keepConnectedThread = task.spawn(function()
+		while true do
+			task.wait(KeepConnected.INTERVAL)
+			self:tryKeepConnected()
+		end
+	end)
+end
+
+function App:stopKeepConnected()
+	if self.keepConnectedThread ~= nil then
+		task.cancel(self.keepConnectedThread)
+		self.keepConnectedThread = nil
+	end
+end
+
+function App:tryKeepConnected()
+	-- A user who disconnected on purpose stays disconnected until they connect again.
+	if self.serveSession ~= nil or self.keepConnectedPaused or self.keepConnectedLooking then
+		return
+	end
+
+	local target = KeepConnected.parse(workspace:GetAttribute(KeepConnected.ATTRIBUTE))
+	if target == nil or not self:isSyncLockAvailable() then
+		return
+	end
+
+	local host = target.host or Config.defaultHost
+	local port = target.port or Config.defaultPort
+	local baseUrl = if string.find(host, "^https?://")
+		then string.format("%s:%s", host, port)
+		else string.format("http://%s:%s", host, port)
+
+	self.keepConnectedLooking = true
+	local apiContext = ApiContext.new(baseUrl)
+	local found, serverInfo = apiContext:connect():await()
+	apiContext:disconnect()
+	self.keepConnectedLooking = false
+
+	if not found or self.serveSession ~= nil or self.keepConnectedPaused then
+		return
+	end
+
+	if serverInfo.projectName ~= target.projectName then
+		Log.trace(
+			"Keep connected found project '{}' at {}, not '{}'; not connecting",
+			serverInfo.projectName,
+			baseUrl,
+			target.projectName
+		)
+		return
+	end
+
+	Log.trace("Keep connected found project '{}' at {}, connecting", target.projectName, baseUrl)
+	self.setHost(host)
+	self.setPort(port)
+	self.keepConnectedSession = true
+	self:startSession()
+end
+
+-- A connect or disconnect the user asked for, as opposed to one the plugin made by itself.
+function App:userStartSession()
+	self.keepConnectedPaused = false
+	self.keepConnectedSession = false
+	self:startSession()
+end
+
+function App:userEndSession()
+	self.keepConnectedPaused = true
+	self:endSession()
+end
+
 function App:checkSyncReminder()
 	local syncReminderMode = Settings:get("syncReminderMode")
 	if syncReminderMode == "None" then
@@ -525,7 +605,7 @@ function App:sendSyncReminder(message: string, shownActions: { string })
 					style = "Solid",
 					layoutOrder = connectIndex,
 					onClick = function()
-						self:startSession()
+						self:userStartSession()
 					end,
 				}
 				else nil,
@@ -744,6 +824,11 @@ function App:startSession()
 			return "Accept"
 		end
 
+		if self.keepConnectedSession then
+			Log.trace("Accepting patch without confirmation because the place keeps itself connected")
+			return "Accept"
+		end
+
 		-- Play solo auto-connect does not require confirmation
 		if self:isAutoConnectPlaytestServerAvailable() then
 			Log.trace("Accepting patch without confirmation because play solo auto-connect is enabled")
@@ -905,7 +990,7 @@ function App:render()
 						onPortChange = self.setPort,
 
 						onConnect = function()
-							self:startSession()
+							self:userStartSession()
 						end,
 
 						onNavigateSettings = function()
@@ -944,7 +1029,7 @@ function App:render()
 						serveSession = self.serveSession,
 
 						onDisconnect = function()
-							self:endSession()
+							self:userEndSession()
 						end,
 
 						onNavigateSettings = function()
@@ -1001,11 +1086,11 @@ function App:render()
 				bindable = true,
 				onTriggered = function()
 					if self.serveSession == nil or self.serveSession:getStatus() == ServeSession.Status.NotStarted then
-						self:startSession()
+						self:userStartSession()
 					elseif
 						self.serveSession ~= nil and self.serveSession:getStatus() == ServeSession.Status.Connected
 					then
-						self:endSession()
+						self:userEndSession()
 					end
 				end,
 			}),
@@ -1018,7 +1103,7 @@ function App:render()
 				bindable = true,
 				onTriggered = function()
 					if self.serveSession == nil or self.serveSession:getStatus() == ServeSession.Status.NotStarted then
-						self:startSession()
+						self:userStartSession()
 					end
 				end,
 			}),
@@ -1031,7 +1116,7 @@ function App:render()
 				bindable = true,
 				onTriggered = function()
 					if self.serveSession ~= nil and self.serveSession:getStatus() == ServeSession.Status.Connected then
-						self:endSession()
+						self:userEndSession()
 					end
 				end,
 			}),

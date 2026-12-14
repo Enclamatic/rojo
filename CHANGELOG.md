@@ -31,6 +31,8 @@ Making a new release? Simply add the new header with the version and date undern
 
 ## Unreleased
 
+* The plugin keeps a place connected that sets the Workspace attribute `RojoKeepConnected` to its project's name (optionally `name@host:port`): in edit mode it looks for that project's server every 5 seconds while disconnected and connects without confirmation, so a dropped session or a restarted server comes back on its own. A disconnect the user clicks stays until they connect again.
+
 ## [7.8.0] (December 15th, 2026)
 
 * LocalizationTables no longer report as changed when nothing changes. ([#1333])
